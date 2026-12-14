@@ -1,0 +1,23 @@
+# Web & Validation
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+python-multipart>=0.0.9
+
+# Database & ORM (MySQL 8.0 + SQLAlchemy 2.0)
+sqlalchemy>=2.0.30
+pymysql>=1.1.1
+cryptography>=42.0.0
+
+# Auth (bcrypt<4.1.0 兼容锁定，避免 Python 3.12 + passlib 报错)
+python-jose[cryptography]>=3.3.0
+passlib[bcrypt]>=1.7.4
+bcrypt<4.1.0
+
+# Redis & Async HTTP (Day 3)
+redis>=5.0.7
+httpx>=0.27.0
+
+# Testing
+pytest>=8.2.0

@@ -1,0 +1,25 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Secrets & Local Databases
+.env
+.env.local
+*.db
+*.sqlite3
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+logs/
+*.log
+
+# Local AI collaboration & personal planning notes (kept locally only)
+AGENTS.md
+HANDOVER.md
+GUIDE_DAILY_CODING.md
