@@ -1,23 +1,19 @@
 services:
-  mysql:
-    image: mysql:8.0
-    container_name: taskflow-mysql
+  postgres:
+    image: postgres:16-alpine
+    container_name: taskflow-postgres
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: rootpassword
-      MYSQL_DATABASE: taskflow
-      MYSQL_USER: taskflow
-      MYSQL_PASSWORD: taskflow123
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: taskflow123
       TZ: Asia/Shanghai
     ports:
-      - "3306:3306"
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_unicode_ci
+      - "127.0.0.1:5432:5432"
     volumes:
-      - mysql_data:/var/lib/mysql
+      - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-utaskflow", "-ptaskflow123"]
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -27,7 +23,7 @@ services:
     container_name: taskflow-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -35,4 +31,4 @@ services:
       retries: 10
 
 volumes:
-  mysql_data:
+  postgres_data:

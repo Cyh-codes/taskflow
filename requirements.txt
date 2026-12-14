@@ -5,10 +5,9 @@ pydantic>=2.7.0
 pydantic-settings>=2.3.0
 python-multipart>=0.0.9
 
-# Database & ORM (MySQL 8.0 + SQLAlchemy 2.0)
+# Database & ORM (PostgreSQL 16 + SQLAlchemy 2.0)
 sqlalchemy>=2.0.30
-pymysql>=1.1.1
-cryptography>=42.0.0
+psycopg2-binary>=2.9.10
 
 # Auth (bcrypt<4.1.0 兼容锁定，避免 Python 3.12 + passlib 报错)
 python-jose[cryptography]>=3.3.0

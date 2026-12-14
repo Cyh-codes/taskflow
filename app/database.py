@@ -5,8 +5,8 @@
 1. 从 app.config 导入 settings，读取 settings.DATABASE_URL。
 2. 创建 SQLAlchemy 2.0 Engine：
    - 如果连接的是 sqlite，传入 connect_args={"check_same_thread": False}；
-   - 如果连接的是 mysql，开启 pool_pre_ping=True, pool_size=10, max_overflow=20, pool_recycle=1800。
-   （思考题：为什么 MySQL 连接池一定要开 pool_pre_ping 和 pool_recycle？面试高频题！）
+   - 如果连接的是 postgresql（如 postgresql+psycopg2://），开启 pool_pre_ping=True, pool_size=10, max_overflow=20, pool_recycle=1800。
+   （思考题：为什么生产数据库连接池一定要开 pool_pre_ping 和 pool_recycle？面试高频题！）
 3. 定义 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)。
 4. 定义声明式基类 Base（SQLAlchemy 2.0 推荐 class Base(DeclarativeBase): pass）。
 5. 编写 FastAPI 依赖注入生成器 get_db() -> Generator[Session, None, None]：
