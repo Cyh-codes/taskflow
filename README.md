@@ -67,8 +67,8 @@ users (1) ──────────< projects (N) ────────�
 - [x] 核心模块目录与 Phase 1 接口设计桩文件
 
 ### Phase 1：后端地基、安全鉴权与项目看板
-- [ ] `app/database.py`：SQLAlchemy 2.0 连接池与 `get_db` 会话生命周期管理
-- [ ] `app/models.py`：`User` / `Project` / `Task` / `Comment` 四表 ORM 定义与级联关系
+- [x] `app/database.py`：SQLAlchemy 2.0 连接池与 `get_db` 会话生命周期管理
+- [x] `app/models.py`：`User` / `Project` / `Task` / `Comment` 四表 ORM 定义与级联关系
 - [ ] `app/schemas.py`：Pydantic v2 请求校验与响应脱敏模型
 - [ ] `app/auth.py`：`bcrypt` 密码哈希、JWT 签发与 `get_current_user` 鉴权拦截器
 - [ ] `app/routers/auth.py`：`POST /api/auth/register`（409 冲突）、`/login`（OAuth2 表单）、`GET /api/auth/me`
