@@ -6,11 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import get_current_user
+from app.config import settings
 from app.database import get_db
 from app.models import Project, Task, User
 from app.schemas import DashboardStatsOut, ProjectCreate, ProjectOut, ProjectUpdate
 from app.services.ai_summary import build_weekly_summary_prompt, stream_project_ai_summary
 from app.services.cache import compute_board_stats_with_cache, invalidate_stats_cache
+from app.services.rate_limit import check_sliding_window_rate_limit
 
 router = APIRouter(prefix="/api/projects", tags=["Projects 看板管理"])
 
@@ -111,8 +113,14 @@ async def generate_project_ai_summary(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> StreamingResponse:
-    """异步 SSE 流式生成项目 AI 周报，流式等待上游 LLM 时绝不阻塞事件循环。"""
+    """异步 SSE 流式生成项目 AI 周报（接入 Redis 滑动窗口限流防刷 + 离开路由前释放 DB Session）。"""
     project = _get_owned_project_or_404(db, project_id, current_user.id)
+    check_sliding_window_rate_limit(
+        scope="ai_summary",
+        identifier=str(current_user.id),
+        limit=settings.RATE_LIMIT_AI_MAX,
+        window_seconds=settings.RATE_LIMIT_AI_WINDOW_SECONDS,
+    )
     tasks = list(
         db.execute(
             select(Task)

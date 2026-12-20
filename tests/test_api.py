@@ -372,3 +372,83 @@ def test_12_ai_summary_sse_streaming_and_timeout_circuit_breaker(
 
     assert "event: error" in timeout_text
     assert '"LLM_TIMEOUT"' in timeout_text
+
+
+def test_13_sliding_window_rate_limit_429_and_fail_open(
+    client: TestClient, created_usernames: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    """验证 Redis ZSet 滑动窗口限流超限返回 429 + Retry-After，且 Redis 宕机时 Fail-Open 不拖垮登录。"""
+    from app.config import settings
+
+    username = f"test_rl_{uuid.uuid4().hex[:8]}"
+    created_usernames.append(username)
+    client.post("/api/auth/register", json={"username": username, "password": "strongpassword"})
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_MAX", 2)
+    monkeypatch.setattr(settings, "RATE_LIMIT_LOGIN_WINDOW_SECONDS", 30)
+
+    r1 = client.post("/api/auth/login", data={"username": username, "password": "strongpassword"})
+    r2 = client.post("/api/auth/login", data={"username": username, "password": "strongpassword"})
+    r3 = client.post("/api/auth/login", data={"username": username, "password": "strongpassword"})
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+    assert r3.status_code == 429
+    assert int(r3.headers.get("retry-after", "0")) >= 1
+    assert r3.headers.get("x-ratelimit-remaining") == "0"
+
+    # Redis 断连时 Fail-Open 放行，避免限流器异常引起登录不可用
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        dead_port = s.getsockname()[1]
+
+    orig_client = get_redis_client()
+    set_redis_client(
+        redis.from_url(
+            f"redis://127.0.0.1:{dead_port}/2",
+            decode_responses=True,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+        )
+    )
+    try:
+        r_fail_open = client.post("/api/auth/login", data={"username": username, "password": "strongpassword"})
+        assert r_fail_open.status_code == 200
+    finally:
+        set_redis_client(orig_client)
+
+
+def test_14_task_create_idempotency_key_replays_without_duplicate(
+    client: TestClient, created_usernames: list[str]
+):
+    """验证相同 Idempotency-Key 重试 POST /api/tasks 时原样回放首单响应且数据库零重复写入。"""
+    u, headers, _ = _register_and_login(client, "idem")
+    created_usernames.append(u)
+
+    pid = client.post("/api/projects", headers=headers, json={"name": "Idem Board"}).json()["id"]
+    idem_headers = {**headers, "Idempotency-Key": f"req-{uuid.uuid4().hex}"}
+
+    r1 = client.post("/api/tasks", headers=idem_headers, json={"title": "Pay Order #1", "project_id": pid})
+    assert r1.status_code == 201
+    assert r1.headers.get("x-idempotent-replayed") is None
+
+    r2 = client.post("/api/tasks", headers=idem_headers, json={"title": "Pay Order #1", "project_id": pid})
+    assert r2.status_code == 201
+    assert r2.headers.get("x-idempotent-replayed") == "true"
+    assert r2.json()["id"] == r1.json()["id"]
+
+    # 确认数据库实际只有 1 条任务
+    listed = client.get("/api/tasks", headers=headers, params={"project_id": pid}).json()
+    assert len(listed["items"]) == 1
+
+
+def test_15_request_id_and_process_time_observability_headers(client: TestClient):
+    """验证请求级可观测性中间件：自动生成与透传 X-Request-ID，并回传处理耗时。"""
+    r_auto = client.get("/health")
+    assert r_auto.status_code == 200
+    assert r_auto.headers.get("x-request-id")
+    assert float(r_auto.headers.get("x-process-time-ms", "-1")) >= 0.0
+
+    r_custom = client.get("/health", headers={"X-Request-ID": "trace-abc-999"})
+    assert r_custom.status_code == 200
+    assert r_custom.headers.get("x-request-id") == "trace-abc-999"
+

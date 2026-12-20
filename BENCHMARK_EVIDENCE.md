@@ -181,7 +181,10 @@ tests/test_api.py::test_08_cursor_pagination_continuity PASSED                  
 tests/test_api.py::test_09_selectinload_prevents_n_plus_1_on_comments PASSED             [ 75%]
 tests/test_api.py::test_10_redis_cache_aside_hit_and_mutation_invalidation PASSED        [ 83%]
 tests/test_api.py::test_11_redis_outage_graceful_degradation PASSED                      [ 91%]
-tests/test_api.py::test_12_ai_summary_sse_streaming_and_timeout_circuit_breaker PASSED   [100%]
+tests/test_api.py::test_12_ai_summary_sse_streaming_and_timeout_circuit_breaker PASSED   [ 80%]
+tests/test_api.py::test_13_sliding_window_rate_limit_429_and_fail_open PASSED            [ 86%]
+tests/test_api.py::test_14_task_create_idempotency_key_replays_without_duplicate PASSED  [ 93%]
+tests/test_api.py::test_15_request_id_and_process_time_observability_headers PASSED      [100%]
 
-12 passed in 8.51s
+15 passed in 10.28s
 ```

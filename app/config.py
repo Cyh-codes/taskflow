@@ -16,6 +16,12 @@ class Settings(BaseSettings):
     LLM_MODEL: str = "qwen2.5-coder:7b"
     LLM_TIMEOUT_SECONDS: int = 30
 
+    # Redis 滑动窗口限流配额（默认参数兼顾安全与易测试）
+    RATE_LIMIT_LOGIN_MAX: int = 30
+    RATE_LIMIT_LOGIN_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_AI_MAX: int = 10
+    RATE_LIMIT_AI_WINDOW_SECONDS: int = 60
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 

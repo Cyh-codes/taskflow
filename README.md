@@ -7,7 +7,8 @@
 ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-D71F00)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
-![Tests](https://img.shields.io/badge/pytest-12%2F12%20PASS-brightgreen)
+![Tests](https://img.shields.io/badge/pytest-15%2F15%20PASS-brightgreen)
+![CI](https://github.com/Cyh-codes/taskflow/actions/workflows/ci.yml/badge.svg)
 
 ---
 
@@ -28,9 +29,9 @@ flowchart LR
 | **Web 框架与校验** | FastAPI + Pydantic v2 + `pydantic-settings` | 输入/输出 Schema 严格脱敏、`Literal` 枚举强校验、`.env` 零硬编码配置 |
 | **数据持久层** | SQLAlchemy 2.0 `Mapped` + `psycopg2` + PostgreSQL 16 | `pool_pre_ping`/`pool_recycle` 防失效连接、级联外键、联合索引 `(owner_id, status, id)`、游标分页、`selectinload` |
 | **安全与鉴权** | `passlib[bcrypt]` + `python-jose` (HS256 JWT) | 随机盐慢哈希抗彩虹表、统一 401 防用户名枚举、全链路 `owner_id` 越权拦截返回 404 防 ID 枚举 |
-| **缓存层** | Redis 7 (`redis-py`) | Cache-Aside 旁路缓存 + TTL 60s + 任务/项目变更精准删键失效 + Redis 断连降级直查 DB |
+| **缓存、限流与幂等** | Redis 7 (`redis-py`) | Cache-Aside 旁路缓存（写删失效 + 宕机降级）、**ZSet 滑动窗口限流**（`429` + `Retry-After` + Fail-Open）、**`Idempotency-Key` 写接口幂等防重**（`SET NX EX`） |
 | **AI 异步流式** | `httpx.AsyncClient` + `StreamingResponse` (SSE) | 兼容本地 Ollama / OpenAI 流式接口，离开路由前释放 DB Session，流式输出零阻塞事件循环，内置超时熔断 |
-| **测试与压测** | `pytest` + 自动化性能实验脚本 | 12 项端到端用例全绿；90,000 行真实 PostgreSQL 压测脚本一键复现 |
+| **可观测性与 CI** | `X-Request-ID` 中间件 + Docker + GitHub Actions | 请求级链路追踪与结构化 JSON 耗时日志、非 root + `HEALTHCHECK` 容器镜像、CI 自动拉起 PG16 + Redis7 跑全量 `pytest`（15/15 PASS） |
 
 ---
 
@@ -86,13 +87,16 @@ taskflow/
 │   │   └── tasks.py           # /api/tasks CRUD、游标分页、评论与 selectinload
 │   └── services/
 │       ├── cache.py           # Redis Cache-Aside、写删精准失效与宕机优雅降级
+│       ├── rate_limit.py      # Redis ZSet 滑动窗口限流（429 + Retry-After + Fail-Open）
+│       ├── idempotency.py     # Redis SET NX EX 写接口 Idempotency-Key 幂等防重
 │       └── ai_summary.py      # httpx.AsyncClient 异步 SSE 流式 AI 周报与超时熔断
 ├── scripts/
 │   ├── seed_benchmark_data.py # 幂等批量灌入 6 万~9 万条压测任务与评论（支持 --clean）
 │   ├── exp_db_perf.py         # 联合索引、深分页 vs 游标分页、ORM N+1 实证脚本
 │   └── exp_cache_sse.py       # Redis Cache-Aside 与单 Worker SSE 并发零阻塞实证脚本
 ├── tests/
-│   └── test_api.py            # 12 项全链路端到端 pytest 自动化测试
+│   └── test_api.py            # 15 项全链路端到端 pytest 自动化测试
+├── .github/workflows/ci.yml   # GitHub Actions CI（PG 16 + Redis 7 全量回归）
 ├── BENCHMARK_EVIDENCE.md      # 5 组真实压测原始输出与验收证据
 ├── docker-compose.yml         # PostgreSQL 16 + Redis 7 一键本地依赖编排
 ├── Dockerfile                 # Python 3.12 镜像构建配置

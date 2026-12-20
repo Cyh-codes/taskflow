@@ -1,6 +1,6 @@
 """任务与评论路由：跨项目越权防御、游标分页、selectinload 防 N+1、缓存精准失效。"""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -19,6 +19,11 @@ from app.schemas import (
     TaskUpdate,
 )
 from app.services.cache import compute_board_stats_with_cache, invalidate_stats_cache
+from app.services.idempotency import (
+    abort_idempotent_request,
+    begin_idempotent_request,
+    complete_idempotent_request,
+)
 
 router = APIRouter(prefix="/api/tasks", tags=["Tasks 任务与评论"])
 
@@ -66,10 +71,21 @@ def get_board_stats(
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 def create_task(
     payload: TaskCreate,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key", max_length=128),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> Task:
+) -> Task | TaskOut:
+    """创建任务：支持可选 Idempotency-Key 请求头实现 Redis SET NX 幂等防重。"""
     _assert_owned_project(db, payload.project_id, current_user.id)
+
+    clean_idem_key = idempotency_key.strip() if idempotency_key else None
+    if clean_idem_key:
+        replayed = begin_idempotent_request(current_user.id, clean_idem_key)
+        if replayed is not None:
+            response.headers["X-Idempotent-Replayed"] = "true"
+            return TaskOut.model_validate(replayed)
+
     task = Task(
         title=payload.title,
         description=payload.description,
@@ -78,9 +94,20 @@ def create_task(
         owner_id=current_user.id,
     )
     db.add(task)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        if clean_idem_key:
+            abort_idempotent_request(current_user.id, clean_idem_key)
+        raise
+
     db.refresh(task)
     invalidate_stats_cache(current_user.id, project_id=task.project_id)
+    if clean_idem_key:
+        task_out = TaskOut.model_validate(task)
+        complete_idempotent_request(current_user.id, clean_idem_key, task_out.model_dump(mode="json"))
+        return task_out
     return task
 
 
