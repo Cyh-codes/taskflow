@@ -1,21 +1,65 @@
-"""
-[Day 1 · 文件 5/7] 认证路由：注册、登录、获取当前用户 (目标约 50~60 行自主代码)
+"""认证路由：注册（409 去重）、登录（OAuth2 表单签发 JWT）、当前用户信息。"""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.auth import create_access_token, get_current_user, get_password_hash, verify_password
+from app.database import get_db
+from app.models import User
+from app.schemas import TokenOut, UserOut, UserRegister
 
 router = APIRouter(prefix="/api/auth", tags=["Auth 认证"])
 
-你要实现的 3 个接口：
-1. POST /api/auth/register (status_code=201, response_model=UserOut)
-   - 接收 UserRegister
-   - 查询 username 是否已存在 -> 已存在抛 409 Conflict
-   - get_password_hash 加密后入库，commit + refresh 后返回 UserOut
 
-2. POST /api/auth/login (response_model=TokenOut)
-   - 参数使用 form_data: OAuth2PasswordRequestForm = Depends()（兼容 Swagger 右上角 Authorize 按钮！）
-   - 查用户 + verify_password -> 失败统一抛 401（不要区分“用户不存在”和“密码错误”，防撞库枚举！）
-   - 签发 create_access_token(subject=user.username) 返回 TokenOut
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+def register(payload: UserRegister, db: Session = Depends(get_db)) -> User:
+    """用户注册：重名返回 409 Conflict，密码经 bcrypt 加盐慢哈希入库。"""
+    exists = db.execute(select(User).where(User.username == payload.username)).scalar_one_or_none()
+    if exists is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already registered",
+        )
 
-3. GET /api/auth/me (response_model=UserOut)
-   - 通过 current_user: User = Depends(get_current_user) 直接返回当前用户信息
-"""
+    user = User(
+        username=payload.username,
+        hashed_password=get_password_hash(payload.password),
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Username already registered",
+        )
+    db.refresh(user)
+    return user
 
-# TODO: 在下方独立手敲认证路由
+
+@router.post("/login", response_model=TokenOut)
+def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+) -> TokenOut:
+    """OAuth2 密码表单登录：不区分用户不存在与密码错误，统一返回 401 防撞库枚举。"""
+    user = db.execute(select(User).where(User.username == form_data.username)).scalar_one_or_none()
+    if user is None or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    token = create_access_token(subject=user.username)
+    return TokenOut(access_token=token, token_type="bearer")
+
+
+@router.get("/me", response_model=UserOut)
+def get_me(current_user: User = Depends(get_current_user)) -> User:
+    """获取当前已鉴权用户的脱敏资料。"""
+    return current_user

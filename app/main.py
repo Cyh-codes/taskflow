@@ -1,12 +1,44 @@
-"""
-[Day 1 · 文件 7/7] FastAPI 应用入口 (目标约 25~35 行自主代码)
+"""TaskFlow FastAPI 应用入口：lifespan 建表初始化、全量路由挂载与 /health 探针。"""
 
-你要实现的目标：
-1. 创建 FastAPI 实例（title="TaskFlow Agile Board API", version="0.1.0"）。
-2. 使用 lifespan（或启动初始化）执行 Base.metadata.create_all(bind=engine) 自动建表
-   （提示：确保先导入 app.models，SQLAlchemy 才能扫描到全部表模型！）。
-3. 挂载 auth.router 与 projects.router（Day 2 再挂载 tasks.router）。
-4. 写一个 GET /health 健康检查接口：执行一次轻量 SELECT 1 探测数据库连通性，返回 {"status": "ok", "db": "connected"}。
-"""
+from contextlib import asynccontextmanager
 
-# TODO: 在下方独立手敲应用入口
+from fastapi import Depends, FastAPI, HTTPException, status
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+import app.models  # noqa: F401 - 确保 SQLAlchemy Metadata 注册全部 4 张表模型
+from app.database import Base, engine, get_db
+from app.routers import auth, projects, tasks
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """启动时自动幂等建表，关闭时释放数据库连接池。"""
+    Base.metadata.create_all(bind=engine)
+    yield
+    engine.dispose()
+
+
+app = FastAPI(
+    title="TaskFlow Agile Board API",
+    description="基于 FastAPI + SQLAlchemy 2.0 + PostgreSQL 16 + Redis 7 的敏捷任务看板后端服务",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+app.include_router(auth.router)
+app.include_router(projects.router)
+app.include_router(tasks.router)
+
+
+@app.get("/health", tags=["Health 健康检查"])
+def health_check(db: Session = Depends(get_db)) -> dict[str, str]:
+    """真实执行 SELECT 1 探测 PostgreSQL 连通性（同步路由运行在线程池，不阻塞 asyncio 事件循环）。"""
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Database unreachable: {type(exc).__name__}",
+        )
+    return {"status": "ok", "db": "connected"}
