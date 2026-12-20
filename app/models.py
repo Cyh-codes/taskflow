@@ -35,7 +35,7 @@
 # TODO: 在下方独立手敲你的 4 个 ORM 模型类
 from app.database import Base
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import String, ForeignKey, DateTime, func, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
 from datetime import datetime
 
 
@@ -61,6 +61,10 @@ class Project(Base):
 
 class Task(Base):
     __tablename__ = "tasks"
+    __table_args__ = (
+        # Day 2 联合索引：覆盖 WHERE owner_id=? AND status=? ORDER BY id DESC 高频看板查询
+        Index("idx_tasks_owner_status_id", "owner_id", "status", "id"),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(150))
     description: Mapped[str | None] = mapped_column(Text)
