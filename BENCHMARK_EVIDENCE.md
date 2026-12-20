@@ -188,3 +188,26 @@ tests/test_api.py::test_15_request_id_and_process_time_observability_headers PAS
 
 15 passed in 10.28s
 ```
+
+---
+
+## 附录：本地 RTX 4060 + Ollama `qwen2.5-coder:7b` 真机 SSE 实弹复测（2026-12-20）
+
+> **说明**：完整保留上方云端同机房 5 组纯净毫秒压测数据不动；本附录专门补充 Windows 本机真机 GPU + 真实 Ollama 异步流式推流复测（PG16/Redis7 经跨洋 SSH 隧道连接，故单次 RTT 含网络延迟，不用于覆盖同机房 DB/缓存毫秒基准）。  
+> **运行环境**：Windows · `Python 3.12.6` · `NVIDIA GeForce RTX 4060 Laptop GPU (8188 MiB)` · `Ollama 0.40.10` (`qwen2.5-coder:7b`, `100% GPU`)
+
+- **Windows 全量端到端回归**：`pytest -v` → **`15 passed, 1 warning in 227.19s`**（全部 `test_01 ~ test_15` 通过）。
+- **空载 `/health` 5 次基线 RTT**（单 Worker Uvicorn，真实 `SELECT 1`）：
+  - 样本（ms）：`[1312.42, 559.87, 562.60, 559.88, 567.08]` → **中位 `562.60 ms` / 最大 `1312.42 ms`**
+- **真实 `live_ollama` 异步 SSE 并发零阻塞验证**（`python scripts/exp_cache_sse.py --live-ollama --rounds 5`）：
+  - `upstream_mode`：`live_ollama`（真实本地 `qwen2.5-coder:7b`）
+  - 收到流式分片：**`147 chunks`**，完整结束：`sse_completed = true`
+  - 首块 TTFB：**`4697.82 ms`**，总推流耗时：**`7598.83 ms`**
+  - 推流中途 10 并发 `GET /health`：**`10/10 HTTP 200`**，中位 **`547.05 ms`** / 最大 **`1357.95 ms`**（与空载基线 `562.60 ms` 持平，**`non_blocking_verified = true`**，证实单 Worker `asyncio` 事件循环零阻塞）
+- **跨网 RTT 下 ORM N+1 放大实证**（`python scripts/exp_db_perf.py --rounds 5`，90,000 行 PG16）：
+  - A1 联合索引 `LIMIT 20`：DB Exec **`4.992 → 0.143 ms`（`34.9x`）**，缓冲页 `658 → 5`
+  - A2 状态 `COUNT(*)`：**`Seq Scan 15.034 → Index Only Scan 8.176 ms`**，缓冲页 `1487 → 172`
+  - B 游标分页 vs `OFFSET 50000`：DB Exec **`18.402 → 0.097 ms`（`189.7x`）**，缓冲页 `1764 → 3`
+  - C 懒加载 `51 SQL` = **`10,077.98 ms`（10.1 秒）** → `selectinload` `2 SQL` = **`937.29 ms`**（**`10.75x`**，跨机部署时 N+1 放大尤为致命）
+- **Redis Cache-Aside（含跨洋 RTT）**：冷查 DB **`1489.34 ms`** → 热查 Redis **`934.02 ms`**（**`1.59x`**），`invalidation_verified = true`，`degradation_verified = true`。
+
